@@ -1,0 +1,86 @@
+--[[
+    Venice · Infinite Jump "Natural"
+    Delta Executor
+    ------------------------------------------------------------
+    Idea: NO tocar JumpPower ni WalkSpeed. Solo forzamos el estado
+    Jumping sobre el Humanoid, asi que la ALTURA la calcula el
+    propio juego => cada salto se ve exactamente igual a uno normal.
+    Sin GUI, sin prints, sin notificaciones.
+    ------------------------------------------------------------
+    Ejecutar de nuevo = desactivar (toggle).
+]]
+
+if getgenv()._VJC then
+    getgenv()._VJC = nil
+    for _, c in ipairs(getgenv()._VJCConns or {}) do
+        pcall(function() c:Disconnect() end)
+    end
+    getgenv()._VJCConns = nil
+    return
+end
+getgenv()._VJC = true
+getgenv()._VJCConns = {}
+
+local Players  = game:GetService("Players")
+local UIS      = game:GetService("UserInputService")
+
+local LP = Players.LocalPlayer
+
+local CFG = {
+    Cooldown    = 0.15,       -- separacion entre saltos en el aire (0.12-0.20 = ritmo humano)
+    MaxAirJumps = math.huge,  -- pon 2 si quieres que parezca solo doble salto
+}
+
+local airJumps, lastJump = 0, 0
+
+local function getHum()
+    local char = LP.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health > 0 then return hum end
+end
+
+local function onJump()
+    local hum = getHum()
+    if not hum or not hum.RootPart then return end
+
+    local now = os.clock()
+    if now - lastJump < CFG.Cooldown then return end
+
+    if hum.FloorMaterial == Enum.Material.Air then
+        if airJumps >= CFG.MaxAirJumps then return end
+        airJumps += 1
+    else
+        airJumps = 0
+    end
+    lastJump = now
+
+    -- Bypass real: ChangeState ignora el chequeo normal de salto
+    -- y aplica el impulso con el JumpPower/UseJumpHeight que ya tiene
+    -- el personaje en ese juego.
+    pcall(function()
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    end)
+end
+
+table.insert(getgenv()._VJCConns, UIS.JumpRequest:Connect(function()
+    task.spawn(onJump) -- no bloquea el hilo del input
+end))
+
+local function bind(char)
+    local hum = char:WaitForChild("Humanoid", 5)
+    if not hum then return end
+    table.insert(getgenv()._VJCConns, hum.StateChanged:Connect(function(_, new)
+        if new == Enum.HumanoidStateType.Landed
+        or new == Enum.HumanoidStateType.Running
+        or new == Enum.HumanoidStateType.RunningNoPhysics then
+            airJumps = 0
+        end
+    end))
+end
+
+if LP.Character then task.spawn(bind, LP.Character) end
+table.insert(getgenv()._VJCConns, LP.CharacterAdded:Connect(function(c)
+    airJumps = 0
+    task.spawn(bind, c)
+end))
